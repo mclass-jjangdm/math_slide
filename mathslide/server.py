@@ -303,6 +303,26 @@ def make_slides_pptx(images):
     return buf.getvalue()
 
 
+def fix_recording(raw, ext):
+    """브라우저(MediaRecorder)가 만든 녹화는 길이·탐색 정보가 없어 플레이어에서 시간 이동이 안 된다.
+    ffmpeg로 정리해 길이와 탐색 정보를 넣는다. mp4는 키프레임을 2초마다 두고 프레임 속도를 일정하게 다시 인코딩한다."""
+    import subprocess, tempfile
+    import imageio_ffmpeg
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    with tempfile.TemporaryDirectory() as td:
+        src, dst = Path(td) / ("in." + ext), Path(td) / ("out." + ext)
+        src.write_bytes(raw)
+        if ext == "mp4":
+            cmd = [ff, "-y", "-i", str(src), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", "30", "-g", "60",
+                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]
+        else:
+            cmd = [ff, "-y", "-i", str(src), "-c", "copy", str(dst)]
+        r = subprocess.run(cmd, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0 or not dst.exists():
+            raise RuntimeError(r.stderr.decode("utf-8", "ignore")[-400:])
+        return dst.read_bytes()
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -343,6 +363,11 @@ class H(BaseHTTPRequestHandler):
                 self.send(200, {"ok": True})
                 threading.Thread(target=lambda: (time.sleep(.3), SRV.shutdown()), daemon=True).start()
                 return
+
+            if path == "/api/remux" and method == "POST":   # 녹화 파일에 길이·탐색 정보 넣기
+                ext = "webm" if q.get("ext") == "webm" else "mp4"
+                data = fix_recording(self.body(), ext)
+                return self.send(200, data, "video/" + ext)
 
             if path == "/api/probe" and method == "POST":   # 올린 PDF를 임시로 두고 쪽 수만 알려 준다 (범위를 고르기 위해)
                 data = self.body()
