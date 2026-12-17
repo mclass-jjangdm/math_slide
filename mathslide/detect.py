@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 
 import pymupdf
 
-DETECT_VERSION = 13  # 검출 규칙을 고칠 때마다 올린다 (수정 안 한 작업은 열 때 자동으로 다시 검출됨)
+DETECT_VERSION = 14  # 검출 규칙을 고칠 때마다 올린다 (수정 안 한 작업은 열 때 자동으로 다시 검출됨)
 NUM_RE = re.compile(r"\d{1,4}")
 FOOTER_Y = 0.94   # 이 아래는 쪽번호 영역
 HEADER_Y = 0.02
@@ -623,7 +623,11 @@ def detect(doc):
             if n_big >= 1:
                 options = [(n_big, 0, big)]
     if not options:
-        import detect_scan  # 글자 정보가 없으면 이미지 분석(스캔본)으로 넘어간다
+        import detect_vector  # 글자가 윤곽선 도형으로 들어 있는 교과서 PDF: 번호 글자의 색으로 찾는다
+        found = detect_vector.detect_vector(doc)
+        if found:
+            return found
+        import detect_scan  # 그래도 없으면 이미지 분석(스캔본)으로 넘어간다
         return detect_scan.detect_scanned(doc)
     per_page = max(options)[2]
     foot_y = find_footer_y(doc)

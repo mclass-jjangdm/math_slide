@@ -498,6 +498,7 @@ function enterReview(info) {
   const w = $('#warn');
   if (proj.scanned && !proj.problems.length) { w.style.display = 'block'; w.textContent = '⚠ 스캔본으로 보이지만 문제 번호를 찾지 못했습니다. 페이지 위에서 드래그해 문제 영역을 직접 지정하세요.' }
   else if (proj.scanned) { w.style.display = 'block'; w.style.background = '#eaf1ff'; w.style.color = '#1d4ed8'; w.style.borderColor = '#c9d8fb'; w.textContent = '🔍 스캔본을 이미지 분석으로 인식했습니다. 번호를 읽은 값이 맞는지, 상자가 알맞은지 한 번 훑어보세요.' }
+  else if (proj.outlined && proj.problems.length) { w.style.display = 'block'; w.style.background = '#eaf1ff'; w.style.color = '#1d4ed8'; w.style.borderColor = '#c9d8fb'; w.textContent = '🔍 글자가 도형으로 바뀐 PDF라서, 문제 표지(번호 색·모양)로 문제를 찾았습니다. 번호·상자가 알맞은지 한 번 훑어보세요.' }
   else w.style.display = 'none';
   show('review'); renderPage(); renderList();
 }

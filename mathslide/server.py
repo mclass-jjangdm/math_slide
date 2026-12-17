@@ -76,12 +76,25 @@ def _unedited(cur, auto):
     return not any(p.get("figs") or p.get("figV") or p.get("view") or p.get("answer") or not p.get("on", True) for p in cur)
 
 
+def _outlined(doc):
+    """글자 정보는 없는데 쪽마다 벡터 도형이 수백 개씩 있으면 스캔본이 아니라 '글자를 도형으로 바꾼' PDF다."""
+    if sum(len(p.get_text()) for p in doc) >= 20 * max(1, len(doc)):
+        return False
+    idx = sorted({min(len(doc) - 1, int(i * len(doc) / 6)) for i in range(6)})
+    return sum(len(doc[i].get_drawings()) for i in idx) >= 100 * len(idx)
+
+
 def refresh_detection(pid, force=False):
     """문제 영역이 없거나, 검출 규칙이 새로워졌는데 사용자가 고친 것이 없으면 다시 검출한다."""
     d = pdir(pid)
     meta = read_json(d / "meta.json", {})
     cur = read_json(d / "problems.json", None)
     stale = meta.get("detect_version") != detect.DETECT_VERSION
+    if stale or "outlined" not in meta:   # 글자가 없지만 스캔본이 아닌(글자가 도형으로 바뀐) PDF인지 다시 본다
+        with LOCK:
+            meta["outlined"] = _outlined(get_doc(pid))
+        if meta["outlined"]:
+            meta["scanned"] = False
     if cur is None or force or (stale and _unedited(cur, read_json(d / "auto.json", None))):
         with LOCK:
             new = number_ids(detect.detect(get_doc(pid)))
@@ -100,6 +113,7 @@ def project_info(pid):
         "id": pid, "name": meta.get("name", pid),
         "pages": [[round(p.rect.width, 1), round(p.rect.height, 1)] for p in doc],
         "scanned": meta.get("scanned", False),
+        "outlined": meta.get("outlined", False),
         "problems": read_json(d / "problems.json", []),
     }
 
