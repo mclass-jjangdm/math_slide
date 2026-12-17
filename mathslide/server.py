@@ -211,8 +211,9 @@ def make_handout(pid, per, title=""):
     """학생용 유인물: A4, 한 장에 per(1/2/4)문제, 풀이 공간 포함. 벡터 그대로 잘라 붙인다."""
     problems = [p for p in read_json(pdir(pid) / "problems.json", []) if p.get("on", True) and not p.get("blank")]   # 빈 페이지는 유인물에서 뺀다
     W, H, M = 595.0, 842.0, 34.0
+    NAME_H = 42.0   # 첫 쪽 위쪽에 이름을 쓸 여백
     cols, rows = {1: (1, 1), 2: (1, 2), 4: (2, 2)}[per]
-    cw, ch = (W - 2 * M) / cols, (H - 2 * M) / rows
+    cw = (W - 2 * M) / cols
     out = pymupdf.open()
     with LOCK:
         src = get_doc(pid)
@@ -221,46 +222,43 @@ def make_handout(pid, per, title=""):
         fits = sorted((cw - 14) / r.width for r in rects)
         s0 = min(1.5, fits[len(fits) // 2]) if fits else 1.0
         pages, owner, k = [], None, 0   # owner[r][c] = 칸을 차지한 문제 번호(여러 칸에 걸칠 수 있음)
+        top = chp = 0.0
 
         for i, (p, clip) in enumerate(zip(problems, rects)):
-            s = min(s0, (cw - 14) / clip.width)
-            n = max(1, -(-int(clip.height * s / 0.62 * 1000) // int(ch * 1000)))   # 풀이 공간까지 합쳐 필요한 칸 수
-            if n >= rows:
-                n = rows
-                s = min(s, 0.85 * rows * ch / clip.height)
+            # 시험지처럼 세로 방향: 왼쪽 열을 위에서 아래로 채운 뒤 오른쪽 열로 넘어간다.
             # 순서를 지키면서 문제가 들어갈 첫 빈 자리를 찾는다 (세로로 n칸이 비어 있어야 함)
             while True:
                 if owner is None or k >= rows * cols:
                     page = out.new_page(width=W, height=H)
                     owner = [[None] * cols for _ in range(rows)]
-                    pages.append(owner)
+                    pages.append((owner, M + (NAME_H if not pages else 0)))
+                    top = pages[-1][1]
+                    chp = (H - M - top) / rows
                     k = 0
-                r, c = divmod(k, cols)
+                c, r = divmod(k, rows)
+                s = min(s0, (cw - 14) / clip.width)
+                n = max(1, -(-int(clip.height * s / 0.62 * 1000) // int(chp * 1000)))   # 풀이 공간까지 합쳐 필요한 칸 수
+                if n >= rows:
+                    n = rows
+                    s = min(s, 0.85 * rows * chp / clip.height)
                 if r + n <= rows and all(owner[r + j][c] is None for j in range(n)):
                     break
                 k += 1
             for j in range(n):
                 owner[r + j][c] = i
             k += 1
-            x0, y0 = M + c * cw, M + r * ch
+            x0, y0 = M + c * cw, top + r * chp
             dst = pymupdf.Rect(x0 + 4, y0 + 4, x0 + 4 + clip.width * s, y0 + 4 + clip.height * s)
             page.show_pdf_page(dst, src, p["page"], clip=clip)
             for ar in detect.answer_rects(src[p["page"]], clip):   # 정답 글자 가리기
                 page.draw_rect(pymupdf.Rect(dst.x0 + (ar.x0 - clip.x0) * s, dst.y0 + (ar.y0 - clip.y0) * s,
                                             dst.x0 + (ar.x1 - clip.x0) * s, dst.y0 + (ar.y1 - clip.y0) * s),
                                color=None, fill=(1, 1, 1))
-        if per > 1:   # 구분선: 같은 문제가 차지한 칸 사이에는 긋지 않는다
-            for pno, ow in enumerate(pages):
-                page = out[pno]
-                for c in range(cols - 1):
-                    page.draw_line((M + (c + 1) * cw, M + 4), (M + (c + 1) * cw, M + rows * ch - 4),
-                                   color=(.8, .8, .8), width=.5, dashes="[3 3] 0")
-                for r in range(rows - 1):
-                    for c in range(cols):
-                        if ow[r][c] is not None and ow[r][c] == ow[r + 1][c]:
-                            continue
-                        page.draw_line((M + c * cw + 4, M + (r + 1) * ch), (M + (c + 1) * cw - 4, M + (r + 1) * ch),
-                                       color=(.8, .8, .8), width=.5, dashes="[3 3] 0")
+        for pno, (ow, ptop) in enumerate(pages):
+            page = out[pno]
+            for c in range(cols - 1):   # 세로 구분선만 (가로 구분선은 없음)
+                page.draw_line((M + (c + 1) * cw, ptop + 4), (M + (c + 1) * cw, H - M - 4),
+                               color=(.8, .8, .8), width=.5, dashes="[3 3] 0")
         # 머리글(제목)과 쪽 번호: 바깥 여백에 작은 회색 글씨
         ff = Path(r"C:\Windows\Fonts\malgun.ttf")
         total = len(out)
@@ -269,6 +267,9 @@ def make_handout(pid, per, title=""):
             kw = {"fontname": "mgn", "fontfile": str(ff)} if ff.exists() else {"fontname": "korea"}
             if title:
                 page.insert_text((M, 24), title, fontsize=8.5, color=(.45, .45, .45), **kw)
+            if pno == 0:   # 첫 쪽: 이름 쓰는 칸
+                page.insert_text((W - M - 190, M + 14), "이름", fontsize=11, color=(.25, .25, .25), **kw)
+                page.draw_line((W - M - 160, M + 16), (W - M, M + 16), color=(.35, .35, .35), width=.7)
             label = f"{pno + 1} / {total}"
             fnt = pymupdf.Font(fontfile=str(ff)) if ff.exists() else pymupdf.Font("helv")
             page.insert_text(((W - fnt.text_length(label, fontsize=8.5)) / 2, H - 16), label, fontsize=8.5, color=(.45, .45, .45), **kw)
@@ -474,7 +475,7 @@ class H(BaseHTTPRequestHandler):
                     png = render_png(pid, int(q["n"]), clip, int(q.get("dpi", 220)), q.get("mask") == "1")
                     return self.send(200, png, "image/png", {"Cache-Control": "max-age=3600"})
                 if rest == "handout.pdf" and method == "GET":
-                    data = make_handout(pid, int(q.get("per", 2)), q.get("title", "").strip()[:80])
+                    data = make_handout(pid, int(q.get("per", 4)), q.get("title", "").strip()[:80])
                     return self.send(200, data, "application/pdf")
                 if rest == "slides.pptx" and method == "POST":
                     data = make_slides_pptx(json.loads(self.body())["images"])
