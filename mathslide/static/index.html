@@ -663,7 +663,7 @@ $('#bRedetect').onclick = async () => {
 };
 $('#bHandout').onclick = () => {
   const t = $('#hTitle').value.trim(); try { localStorage.setItem('hTitle:' + proj.id, t) } catch (e) {}
-  saveProblems(); setTimeout(() => window.open(`/api/p/${proj.id}/handout.pdf?per=${$('#selPer').value}&title=${encodeURIComponent(t)}`, '_blank'), 500)
+  saveProblems(); setTimeout(() => window.open(`/api/p/${proj.id}/handout.pdf?per=${$('#selPer').value}&title=${encodeURIComponent(t)}&name=${encodeURIComponent(proj.name)}`, '_blank'), 500)
 };
 window.addEventListener('resize', () => { if ($('#review').classList.contains('on')) renderPage(); if ($('#present').classList.contains('on')) fitStage() });
 $('#bPresent').onclick = () => startPresent(0);

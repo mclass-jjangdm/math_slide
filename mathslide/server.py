@@ -16,7 +16,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 try:
     import pymupdf
@@ -476,7 +476,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, png, "image/png", {"Cache-Control": "max-age=3600"})
                 if rest == "handout.pdf" and method == "GET":
                     data = make_handout(pid, int(q.get("per", 4)), q.get("title", "").strip()[:80])
-                    return self.send(200, data, "application/pdf")
+                    fn = "handout_" + re.sub(r'[\\/:*?"<>|\r\n]+', "_", re.sub(r"\.pdf$", "", q.get("name", ""), flags=re.I).strip())[:60] + ".pdf"
+                    return self.send(200, data, "application/pdf", {"Content-Disposition": "inline; filename=\"handout.pdf\"; filename*=UTF-8''" + quote(fn)})
                 if rest == "slides.pptx" and method == "POST":
                     data = make_slides_pptx(json.loads(self.body())["images"])
                     return self.send(200, data, "application/vnd.openxmlformats-officedocument.presentationml.presentation")
@@ -507,7 +508,7 @@ def open_app_window(url):
     if os.name != "nt":
         return False
     bases = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LocalAppData")]
-    for rel in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
+    for rel in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):   # Chrome 우선
         for base in bases:
             exe = Path(base) / rel if base else None
             if exe and exe.exists():
