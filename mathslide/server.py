@@ -320,18 +320,17 @@ def make_slides_pptx(images):
 
 def fix_recording(raw, ext):
     """브라우저(MediaRecorder)가 만든 녹화는 길이·탐색 정보가 없어 플레이어에서 시간 이동이 안 된다.
-    ffmpeg로 정리해 길이와 탐색 정보를 넣는다. mp4는 키프레임을 2초마다 두고 프레임 속도를 일정하게 다시 인코딩한다."""
+    ffmpeg로 영상·소리는 그대로 옮겨 담으면서 길이와 탐색 정보만 넣는다."""
     import subprocess, tempfile
     import imageio_ffmpeg
     ff = imageio_ffmpeg.get_ffmpeg_exe()
     with tempfile.TemporaryDirectory() as td:
         src, dst = Path(td) / ("in." + ext), Path(td) / ("out." + ext)
         src.write_bytes(raw)
+        cmd = [ff, "-y", "-i", str(src), "-c", "copy"]   # 다시 인코딩하지 않아 긴 녹화도 금방 끝난다
         if ext == "mp4":
-            cmd = [ff, "-y", "-i", str(src), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", "30", "-g", "60",
-                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]
-        else:
-            cmd = [ff, "-y", "-i", str(src), "-c", "copy", str(dst)]
+            cmd += ["-movflags", "+faststart"]
+        cmd.append(str(dst))
         r = subprocess.run(cmd, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0 or not dst.exists():
             raise RuntimeError(r.stderr.decode("utf-8", "ignore")[-400:])

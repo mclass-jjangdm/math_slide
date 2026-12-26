@@ -445,6 +445,7 @@ async function loadRecent() {
 }
 $('#bHelp').onclick = () => { helpOn = !helpOn; refreshWelcome() };
 $('#bQuit').onclick = async () => {
+  if (REC.mr || REC.pending) return toast('녹화 파일을 저장하는 중이에요. 저장이 끝난 뒤 종료해 주세요', 3500);
   if (!(await ask('프로그램을 종료할까요?\n(필기와 작업은 저장되어 있어요)', { ok: '종료' }))) return;
   try { await fetch('/api/shutdown', { method: 'POST', headers: { 'X-Quit': '1' } }) } catch (e) { }
   document.body.insertAdjacentHTML('beforeend', '<div id="quitscreen">프로그램을 종료했어요<small>이 창을 닫아 주세요</small></div>');
@@ -1370,7 +1371,7 @@ loadRecDir();
 /* =================== 슬라이드 + 마이크 녹화 =================== */
 // 브라우저 화면 공유를 쓰지 않는다: 칠판(문제·그래프·필기·타이머)만 캔버스에 직접 그려 녹화하므로
 // '공유 중' 표시·허용 창이 없고 화면 구조도 그대로다. 마이크 허용만 처음 한 번 필요하다.
-const REC = { mr: null, chunks: [], mic: null, cv: null, base: null, sig: '', loop: null, acc: 0, seg: 0, tick: null };
+const REC = { mr: null, chunks: [], mic: null, cv: null, base: null, sig: '', loop: null, dirty: true, drawn: 0, timer: '', pending: 0, acc: 0, seg: 0, tick: null };
 function recUI() {
   const b = $('#tRec'), st = REC.mr ? REC.mr.state : 'idle', sec = Math.floor((REC.acc + (st === 'recording' ? Date.now() - REC.seg : 0)) / 1000);
   const t = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -1381,11 +1382,16 @@ function recUI() {
 }
 // 현재 칠판을 REC.cv에 그린다(배경 레이어는 바뀔 때만 다시 그려 가볍게)
 function recFrame() {
-  const cv = REC.cv, c = cv.getContext('2d'), imgs = [...document.querySelectorAll('#stage img.p')].filter(im => {
+  const c = REC.cv.getContext('2d'), imgs = [...document.querySelectorAll('#stage img.p')].filter(im => {
     const cs = getComputedStyle(im); return cs.display !== 'none' && im.complete && im.naturalWidth && im.offsetWidth;
   });
   const dark = P.theme === 'dark';
   const sig = dark + '|' + imgs.map(im => `${im.src}|${im.offsetLeft}|${im.offsetTop}|${im.offsetWidth}|${im.offsetHeight}|${getComputedStyle(im).filter}`).join('#');
+  // 화면이 바뀌었을 때만 그린다(그대로면 1초에 한 번). 펜을 대고 있는 동안은 덜 자주 그려 필기를 우선한다
+  const now = performance.now(), tmText = $('#timerbox').style.display !== 'none' ? $('#timer').textContent : '';
+  const gap = now - REC.drawn;
+  if (!(REC.dirty || sig !== REC.sig || tmText !== REC.timer) ? gap < 1000 : P.drawing && gap < 120) return;
+  REC.dirty = false; REC.drawn = now; REC.timer = tmText;
   if (sig !== REC.sig) {
     REC.sig = sig; const bc = REC.base.getContext('2d');
     bc.filter = 'none'; bc.fillStyle = dark ? '#000' : '#fff'; bc.fillRect(0, 0, SW, SH);
@@ -1403,28 +1409,30 @@ function recCleanup() {
   if (REC.mic) { REC.mic.getTracks().forEach(t => t.stop()); REC.mic = null }
   REC.cv = REC.base = null; REC.sig = '';
 }
+// 필기 캔버스에 무언가 그려지면 녹화 화면도 다시 그리도록 표시한다
+['clearRect', 'fillRect', 'drawImage', 'stroke', 'fill'].forEach(k => { const f = ictx[k]; ictx[k] = function (...a) { REC.dirty = true; return f.apply(this, a) } });
 // 브라우저가 만든 녹화 파일은 길이·탐색 정보가 없어 플레이어에서 시간 이동이 안 되므로 서버에서 정리한다
 async function finishRec(blob, name, ext) {
-  busy('녹화 파일 정리 중… (길면 시간이 걸려요)');
+  REC.pending++; toast('녹화 파일을 저장하는 중이에요. 수업은 계속하셔도 돼요', 3000);
   try {
     const r = await fetch('/api/remux?ext=' + ext, { method: 'POST', body: blob });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     blob = await r.blob();
   } catch (e) { toast('파일 정리에 실패해 원본으로 저장해요 (시간 이동이 안 될 수 있어요)', 4500) }
-  finally { busy() }
-  await saveRecFile(blob, name);
+  try { await saveRecFile(blob, name) } finally { REC.pending-- }
 }
+addEventListener('beforeunload', e => { if (REC.mr || REC.pending) { e.preventDefault(); e.returnValue = '' } });
 async function startRec() {
   if (!window.MediaRecorder) return notice('이 브라우저는 녹화를 지원하지 않아요. Chrome이나 Edge로 열어 주세요.');
   try { REC.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }) }
   catch (e) { REC.mic = null; toast('마이크를 쓸 수 없어 화면만 녹화해요', 3500) }
   REC.cv = document.createElement('canvas'); REC.cv.width = SW; REC.cv.height = SH;
   REC.base = document.createElement('canvas'); REC.base.width = SW; REC.base.height = SH; REC.sig = '';
-  recFrame(); REC.loop = setInterval(recFrame, 33);
-  const tracks = [...REC.cv.captureStream(30).getVideoTracks(), ...(REC.mic ? REC.mic.getAudioTracks() : [])];
+  REC.dirty = true; REC.drawn = 0; recFrame(); REC.loop = setInterval(recFrame, 66);
+  const tracks = [...REC.cv.captureStream(15).getVideoTracks(), ...(REC.mic ? REC.mic.getAudioTracks() : [])];
   const mime = (recFmt() === 'mp4' && pickMime(MP4_MIME)) || pickMime(WEBM_MIME), ext = mime && mime.startsWith('video/mp4') ? 'mp4' : 'webm';
   REC.chunks = []; REC.acc = 0;
-  const mr = REC.mr = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: recQ() === 'high' ? 8e6 : 4e6 } : {});
+  const mr = REC.mr = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: recQ() === 'high' ? 8e6 : 4e6, videoKeyFrameIntervalDuration: 2000 } : {});
   mr.ondataavailable = e => { if (e.data.size) REC.chunks.push(e.data) };
   mr.onstop = () => {
     recCleanup(); REC.mr = null; recUI();
