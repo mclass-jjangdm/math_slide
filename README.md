@@ -2,12 +2,6 @@
 
 수학 문제집 PDF를 올리면 문제를 한 장씩 잘라, 풀이 공간이 있는 **검은 칠판 슬라이드**로 만들어 주는 수업용 도구입니다. 인터넷 없이 내 컴퓨터에서 브라우저로 실행됩니다.
 
-## 설치 파일로 설치 (가장 쉬움)
-
-`MathSlide_Setup.exe`를 실행하면 끝입니다. 파이썬·Git을 따로 설치할 필요가 없고, 바탕 화면과 시작 메뉴에 바로가기가 생깁니다. (Chrome 또는 Edge 필요) 다시 설치해도 올린 PDF와 필기는 그대로 남습니다.
-
-설치 파일 만들기(개발 PC, [Inno Setup 6](https://jrsoftware.org/isinfo.php) 필요): `powershell -ExecutionPolicy Bypass -File installer\build.ps1` → `dist\MathSlide_Setup.exe`
-
 ## 설치와 실행 (Windows)
 
 1. [Git](https://git-scm.com/download/win)과 [Python 3.12](https://www.python.org/downloads/release/python-3129/)를 설치합니다. (Python은 설치할 때 **Add python.exe to PATH** 체크)

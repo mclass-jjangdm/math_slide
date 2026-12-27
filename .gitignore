@@ -12,7 +12,3 @@ testdata/yj/
 testdata/gm/
 testdata/mo/
 mathslide/upload_tmp.pdf
-
-# 설치 파일 만들기 결과물
-installer/build/
-dist/
