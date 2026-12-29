@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 
 import pymupdf
 
-DETECT_VERSION = 14  # 검출 규칙을 고칠 때마다 올린다 (수정 안 한 작업은 열 때 자동으로 다시 검출됨)
+DETECT_VERSION = 15  # 검출 규칙을 고칠 때마다 올린다 (수정 안 한 작업은 열 때 자동으로 다시 검출됨)
 NUM_RE = re.compile(r"\d{1,4}")
 FOOTER_Y = 0.94   # 이 아래는 쪽번호 영역
 HEADER_Y = 0.02
@@ -28,12 +28,13 @@ def _all_spans(page):
                 yield ln, sp
 
 
+CTRL_RE = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\ufeff]")   # PDF 글자에 섞여 있는 보이지 않는 제어문자
 _OLIKE = str.maketrans({"O": "0", "o": "0"})
 
 
 def _as_number(text):
     """숫자로 읽히면 숫자 문자열. 글꼴 때문에 0이 알파벳 O로 들어 있는 경우('1O' = 10)도 숫자로 본다."""
-    t = text.strip()
+    t = CTRL_RE.sub("", text).strip()
     if NUM_RE.fullmatch(t):
         return t
     if re.fullmatch(r"[0-9Oo]{1,4}", t) and any(c.isdigit() for c in t):
