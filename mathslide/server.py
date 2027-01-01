@@ -238,11 +238,11 @@ def _trim_blank(page, clip):
 def make_handout(pid, per, title="", compact=False):
     """학생용 유인물: A4, 벡터 그대로 잘라 붙인다.
     compact=False(수학): 한 장에 per(1/2/4/6)문제, 풀이 공간 포함.
-    compact=True(과학): per(1/2)단으로, 문제의 실제 높이만큼 좁은 간격으로 이어 붙인다."""
+    compact=True(과학): per(1/2)단으로, 문제의 실제 높이만큼 이어 붙이고 남는 높이는 문제 사이에 똑같이 나눈다."""
     problems = [p for p in read_json(pdir(pid) / "problems.json", []) if p.get("on", True) and not p.get("blank")]   # 빈 페이지는 유인물에서 뺀다
     W, H, M = 595.0, 842.0, 34.0
     NAME_H = 42.0   # 첫 쪽 위쪽에 이름을 쓸 여백
-    GAP = 16.0   # 이어 붙일 때 문제 사이 간격
+    GAP = 16.0   # 이어 붙일 때 문제 사이 최소 간격
     cols, rows = {1: (1, 1), 2: (2, 1)}[per] if compact else {1: (1, 1), 2: (1, 2), 4: (2, 2), 6: (2, 3)}[per]
     cw = (W - 2 * M) / cols
     out = pymupdf.open()
@@ -272,18 +272,33 @@ def make_handout(pid, per, title="", compact=False):
                                             dst.x0 + (ar.x1 - clip.x0) * s, dst.y0 + (ar.y1 - clip.y0) * s),
                                color=None, fill=(1, 1, 1))
 
+        column = []   # 이어 붙이기: 지금 단에 들어갈 (문제, 영역, 배율)
+
+        def flush():
+            """지금 단의 문제들을 놓는다. 첫 문제는 단의 맨 위, 마지막 문제는 맨 아래에 맞추고 사이 간격은 똑같이."""
+            if not column:
+                return
+            free = H - M - top - sum(c.height * s for _, c, s in column)
+            gap = free / (len(column) - 1) if len(column) > 1 else 0.0
+            yy = top
+            for p, c, s in column:
+                place(p, c, M + k * cw + 4, yy, s)
+                yy += c.height * s + gap
+            column.clear()
+
         for i, (p, clip) in enumerate(zip(problems, rects)):
             if compact:   # 왼쪽 단을 위에서부터 채우고, 안 들어가면 다음 단·다음 쪽
                 s = min(s0, (cw - 14) / clip.width)
                 if not pages:
                     top = y = new_page()
-                if y > top and y + clip.height * s > H - M:
+                if column and y + clip.height * s > H - M:
+                    flush()
                     k += 1
                     if k >= cols:
                         k, top = 0, new_page()
                     y = top
                 s = min(s, (H - M - y) / clip.height)   # 한 단보다 긴 문제는 줄인다
-                place(p, clip, M + k * cw + 4, y, s)
+                column.append((p, clip, s))
                 y += clip.height * s + GAP
                 continue
             # 시험지처럼 세로 방향: 왼쪽 열을 위에서 아래로 채운 뒤 오른쪽 열로 넘어간다.
@@ -307,6 +322,7 @@ def make_handout(pid, per, title="", compact=False):
                 owner[r + j][c] = i
             k += 1
             place(p, clip, M + c * cw + 4, top + r * chp + 4, s)
+        flush()
         for pno, ptop in enumerate(pages):
             page = out[pno]
             for c in range(cols - 1):   # 세로 구분선만 (가로 구분선은 없음)
