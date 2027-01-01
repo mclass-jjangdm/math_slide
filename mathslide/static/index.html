@@ -257,7 +257,7 @@ input[type=text]{font:inherit;border:1px solid #31364a;border-radius:8px;padding
         <button id="bRedetect" title="문제 영역을 처음부터 다시 찾습니다">↻ 자동 재검출</button>
         <div class="ddrow"><input id="hTitle" type="text" maxlength="80" placeholder="유인물 제목 (머리글, 비우면 생략)" aria-label="유인물 제목"></div>
         <div class="ddrow">🖨 학생용 유인물
-          <select id="selPer"><option value="1">1문제/쪽</option><option value="2">2문제/쪽</option><option value="4" selected>4문제/쪽</option></select>
+          <select id="selPer" aria-label="유인물 배치"><optgroup label="수학: 풀이 공간 넓게"><option value="1">1문제/쪽</option><option value="2">2문제/쪽</option><option value="4" selected>4문제/쪽</option><option value="6">6문제/쪽</option></optgroup><optgroup label="과학: 좁게 이어 붙이기"><option value="2&amp;compact=1">2단 촘촘히</option><option value="1&amp;compact=1">1단 촘촘히</option></optgroup></select>
           <button id="bHandout">PDF 만들기</button></div>
       </div>
     </span>
@@ -499,6 +499,7 @@ function enterReview(info) {
   rv.page = proj.problems.length ? proj.problems[0].page : 0; rv.sel = null; rv.pickAns = null;
   $('#rName').textContent = proj.name;
   { let t = null; try { t = localStorage.getItem('hTitle:' + proj.id) } catch (e) {} $('#hTitle').value = t ?? proj.name.replace(/\.pdf$/i, '') }
+  try { const v = localStorage.getItem('hPer'); if (v) $('#selPer').value = v } catch (e) {}
   const w = $('#warn');
   if (proj.scanned && !proj.problems.length) { w.style.display = 'block'; w.textContent = '⚠ 스캔본으로 보이지만 문제 번호를 찾지 못했습니다. 페이지 위에서 드래그해 문제 영역을 직접 지정하세요.' }
   else if (proj.scanned) { w.style.display = 'block'; w.style.background = '#eaf1ff'; w.style.color = '#1d4ed8'; w.style.borderColor = '#c9d8fb'; w.textContent = '🔍 스캔본을 이미지 분석으로 인식했습니다. 번호를 읽은 값이 맞는지, 상자가 알맞은지 한 번 훑어보세요.' }
@@ -667,7 +668,7 @@ $('#bRedetect').onclick = async () => {
   busy('다시 찾는 중…'); try { proj.problems = await (await api(`/p/${proj.id}/redetect`, { method: 'POST' })).json(); proj.problems.forEach(p => p.on = true); rv.sel = null; renderPage(); renderList() } finally { busy() }
 };
 $('#bHandout').onclick = () => {
-  const t = $('#hTitle').value.trim(); try { localStorage.setItem('hTitle:' + proj.id, t) } catch (e) {}
+  const t = $('#hTitle').value.trim(); try { localStorage.setItem('hTitle:' + proj.id, t); localStorage.setItem('hPer', $('#selPer').value) } catch (e) {}
   saveProblems(); setTimeout(() => window.open(`/api/p/${proj.id}/handout.pdf?per=${$('#selPer').value}&title=${encodeURIComponent(t)}&name=${encodeURIComponent(proj.name)}`, '_blank'), 500)
 };
 window.addEventListener('resize', () => { if ($('#review').classList.contains('on')) renderPage(); if ($('#present').classList.contains('on')) fitStage() });

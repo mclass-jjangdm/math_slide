@@ -221,32 +221,77 @@ def render_png(pid, pno, clip, dpi, mask=False):
     return png
 
 
-def make_handout(pid, per, title=""):
-    """학생용 유인물: A4, 한 장에 per(1/2/4)문제, 풀이 공간 포함. 벡터 그대로 잘라 붙인다."""
+def _trim_blank(page, clip):
+    """잘라낸 상자의 위아래 흰 여백을 뺀 영역. 좌우는 그대로 두어 번호 위치가 나란하게 남는다."""
+    dpi = 60
+    pix = page.get_pixmap(dpi=dpi, clip=clip, colorspace=pymupdf.csGRAY, alpha=False)
+    w, data = pix.width, pix.samples
+    ink = [y for y in range(pix.height)   # 글자·선이 있는 가로줄 (점 하나짜리 스캔 잡티는 무시)
+           if sum(v < 200 for v in data[y * pix.stride:y * pix.stride + w]) >= 2]
+    if not ink:
+        return clip
+    k = 72.0 / dpi
+    return pymupdf.Rect(clip.x0, max(clip.y0, clip.y0 + ink[0] * k - 3),
+                        clip.x1, min(clip.y1, clip.y0 + (ink[-1] + 1) * k + 3))
+
+
+def make_handout(pid, per, title="", compact=False):
+    """학생용 유인물: A4, 벡터 그대로 잘라 붙인다.
+    compact=False(수학): 한 장에 per(1/2/4/6)문제, 풀이 공간 포함.
+    compact=True(과학): per(1/2)단으로, 문제의 실제 높이만큼 좁은 간격으로 이어 붙인다."""
     problems = [p for p in read_json(pdir(pid) / "problems.json", []) if p.get("on", True) and not p.get("blank")]   # 빈 페이지는 유인물에서 뺀다
     W, H, M = 595.0, 842.0, 34.0
     NAME_H = 42.0   # 첫 쪽 위쪽에 이름을 쓸 여백
-    cols, rows = {1: (1, 1), 2: (1, 2), 4: (2, 2)}[per]
+    GAP = 16.0   # 이어 붙일 때 문제 사이 간격
+    cols, rows = {1: (1, 1), 2: (2, 1)}[per] if compact else {1: (1, 1), 2: (1, 2), 4: (2, 2), 6: (2, 3)}[per]
     cw = (W - 2 * M) / cols
     out = pymupdf.open()
     with LOCK:
         src = get_doc(pid)
         rects = [pymupdf.Rect(*p["rect"]) for p in problems]
+        if compact:
+            rects = [_trim_blank(src[p["page"]], r) for p, r in zip(problems, rects)]
         # 글자 크기를 문제마다 맞추지 않고 모두 같은 배율로: 폭에 맞는 배율의 중앙값을 기준으로 한다.
         fits = sorted((cw - 14) / r.width for r in rects)
-        s0 = min(1.5, fits[len(fits) // 2]) if fits else 1.0
-        pages, owner, k = [], None, 0   # owner[r][c] = 칸을 차지한 문제 번호(여러 칸에 걸칠 수 있음)
-        top = chp = 0.0
+        s0 = min(1.15 if compact else 1.5, fits[len(fits) // 2]) if fits else 1.0
+        pages = []   # 쪽마다 문제가 시작하는 높이
+        owner, k = None, 0   # owner[r][c] = 칸을 차지한 문제 번호(여러 칸에 걸칠 수 있음)
+        top = chp = y = 0.0
+
+        def new_page():
+            out.new_page(width=W, height=H)
+            pages.append(M + (NAME_H if not pages else 0))
+            return pages[-1]
+
+        def place(p, clip, x, y, s):
+            page = out[-1]
+            dst = pymupdf.Rect(x, y, x + clip.width * s, y + clip.height * s)
+            page.show_pdf_page(dst, src, p["page"], clip=clip)
+            for ar in detect.answer_rects(src[p["page"]], clip):   # 정답 글자 가리기
+                page.draw_rect(pymupdf.Rect(dst.x0 + (ar.x0 - clip.x0) * s, dst.y0 + (ar.y0 - clip.y0) * s,
+                                            dst.x0 + (ar.x1 - clip.x0) * s, dst.y0 + (ar.y1 - clip.y0) * s),
+                               color=None, fill=(1, 1, 1))
 
         for i, (p, clip) in enumerate(zip(problems, rects)):
+            if compact:   # 왼쪽 단을 위에서부터 채우고, 안 들어가면 다음 단·다음 쪽
+                s = min(s0, (cw - 14) / clip.width)
+                if not pages:
+                    top = y = new_page()
+                if y > top and y + clip.height * s > H - M:
+                    k += 1
+                    if k >= cols:
+                        k, top = 0, new_page()
+                    y = top
+                s = min(s, (H - M - y) / clip.height)   # 한 단보다 긴 문제는 줄인다
+                place(p, clip, M + k * cw + 4, y, s)
+                y += clip.height * s + GAP
+                continue
             # 시험지처럼 세로 방향: 왼쪽 열을 위에서 아래로 채운 뒤 오른쪽 열로 넘어간다.
             # 순서를 지키면서 문제가 들어갈 첫 빈 자리를 찾는다 (세로로 n칸이 비어 있어야 함)
             while True:
                 if owner is None or k >= rows * cols:
-                    page = out.new_page(width=W, height=H)
+                    top = new_page()
                     owner = [[None] * cols for _ in range(rows)]
-                    pages.append((owner, M + (NAME_H if not pages else 0)))
-                    top = pages[-1][1]
                     chp = (H - M - top) / rows
                     k = 0
                 c, r = divmod(k, rows)
@@ -261,14 +306,8 @@ def make_handout(pid, per, title=""):
             for j in range(n):
                 owner[r + j][c] = i
             k += 1
-            x0, y0 = M + c * cw, top + r * chp
-            dst = pymupdf.Rect(x0 + 4, y0 + 4, x0 + 4 + clip.width * s, y0 + 4 + clip.height * s)
-            page.show_pdf_page(dst, src, p["page"], clip=clip)
-            for ar in detect.answer_rects(src[p["page"]], clip):   # 정답 글자 가리기
-                page.draw_rect(pymupdf.Rect(dst.x0 + (ar.x0 - clip.x0) * s, dst.y0 + (ar.y0 - clip.y0) * s,
-                                            dst.x0 + (ar.x1 - clip.x0) * s, dst.y0 + (ar.y1 - clip.y0) * s),
-                               color=None, fill=(1, 1, 1))
-        for pno, (ow, ptop) in enumerate(pages):
+            place(p, clip, M + c * cw + 4, top + r * chp + 4, s)
+        for pno, ptop in enumerate(pages):
             page = out[pno]
             for c in range(cols - 1):   # 세로 구분선만 (가로 구분선은 없음)
                 page.draw_line((M + (c + 1) * cw, ptop + 4), (M + (c + 1) * cw, H - M - 4),
@@ -488,7 +527,7 @@ class H(BaseHTTPRequestHandler):
                     png = render_png(pid, int(q["n"]), clip, int(q.get("dpi", 220)), q.get("mask") == "1")
                     return self.send(200, png, "image/png", {"Cache-Control": "max-age=3600"})
                 if rest == "handout.pdf" and method == "GET":
-                    data = make_handout(pid, int(q.get("per", 4)), q.get("title", "").strip()[:80])
+                    data = make_handout(pid, int(q.get("per", 4)), q.get("title", "").strip()[:80], q.get("compact") == "1")
                     fn = "handout_" + re.sub(r'[\\/:*?"<>|\r\n]+', "_", re.sub(r"\.pdf$", "", q.get("name", ""), flags=re.I).strip())[:60] + ".pdf"
                     return self.send(200, data, "application/pdf", {"Content-Disposition": "inline; filename=\"handout.pdf\"; filename*=UTF-8''" + quote(fn)})
                 if rest == "slides.pptx" and method == "POST":
