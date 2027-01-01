@@ -243,6 +243,7 @@ def make_handout(pid, per, title="", compact=False):
     W, H, M = 595.0, 842.0, 34.0
     NAME_H = 42.0   # 첫 쪽 위쪽에 이름을 쓸 여백
     GAP = 16.0   # 이어 붙일 때 문제 사이 최소 간격
+    TAIL = 60.0  # 이어 붙일 때 단의 맨 아래 문제 밑에 남기는 최소 필기 공간(약 2cm)
     cols, rows = {1: (1, 1), 2: (2, 1)}[per] if compact else {1: (1, 1), 2: (1, 2), 4: (2, 2), 6: (2, 3)}[per]
     cw = (W - 2 * M) / cols
     out = pymupdf.open()
@@ -275,11 +276,12 @@ def make_handout(pid, per, title="", compact=False):
         column = []   # 이어 붙이기: 지금 단에 들어갈 (문제, 영역, 배율)
 
         def flush():
-            """지금 단의 문제들을 놓는다. 첫 문제는 단의 맨 위, 마지막 문제는 맨 아래에 맞추고 사이 간격은 똑같이."""
+            """지금 단의 문제들을 놓는다. 남는 높이를 각 문제 아래(맨 아래 문제 포함)에 똑같이 나눠 필기 공간으로 둔다."""
             if not column:
                 return
             free = H - M - top - sum(c.height * s for _, c, s in column)
-            gap = free / (len(column) - 1) if len(column) > 1 else 0.0
+            n = len(column)
+            gap = (free - max(TAIL, free / n)) / (n - 1) if n > 1 else 0.0   # 꽉 찬 단도 맨 아래 공간은 확보
             yy = top
             for p, c, s in column:
                 place(p, c, M + k * cw + 4, yy, s)
@@ -291,7 +293,7 @@ def make_handout(pid, per, title="", compact=False):
                 s = min(s0, (cw - 14) / clip.width)
                 if not pages:
                     top = y = new_page()
-                if column and y + clip.height * s > H - M:
+                if column and y + clip.height * s > H - M - TAIL:
                     flush()
                     k += 1
                     if k >= cols:
